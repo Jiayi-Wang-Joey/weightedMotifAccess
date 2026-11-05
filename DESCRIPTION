@@ -1,6 +1,6 @@
 Package: weightedMotifAccess
 Title: Differential Motif Accessibility Analysis
-Version: 0.99.0
+Version: 0.99.1
 Authors@R: c(
     person("Jiayi", "Wang", email = "jiayi.wang2@uzh.ch", role = c("aut", "cre")),
     person("Emanuel", "Sonder", role = "aut"),
@@ -24,6 +24,8 @@ BugReports: https://github.com/Jiayi-Wang-Joey/weightedMotifAccess/issues
 Encoding: UTF-8
 biocViews: Software, ATACSeq, Normalization, Epigenetics, Sequencing, MotifDiscovery
 Imports:
+    Rcpp,
+    Biostrings,
     SummarizedExperiment,
     GenomicRanges,
     GenomeInfoDb,
@@ -47,6 +49,8 @@ Imports:
     GenomicAlignments,
     dplyr,
     MatrixGenerics
+LinkingTo:
+    Rcpp
 Suggests:
     knitr,
     rmarkdown,

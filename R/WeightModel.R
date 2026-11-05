@@ -1,189 +1,107 @@
 #source("~/weightedMotifAccess/R/utils.R")
 #source("~/weightedMotifAccess/R/peakWeight.R")
+
 #' @title Define fragment type
 #'
 #' @description To classify fragments into nucleosome-free, mononucleosome,
 #' etc.. according to their lengths
-#' @param atacFrag a list of data tables containing the fragments information
+#' @param width the fragment widths
 #' @param cuts the length interval for fragments classification
-#' @return a list of fragments data tables
+#' @return an integer vector with the type (the index of the interval in which
+#' the width falls) of each fragment, NA for fragments with a width <= 0.
+#' Fragments longer than the last cut make up one more type.
 #' @author Jiayi Wang
 #' @noRd
-.getType <- function(atacFrag, cuts=c(0,120,300,500)) {
+.getType <- function(width, cuts=c(0,120,300,500)) {
     # check the min of cuts
     if (cuts[1] != 0) cuts <- c(0,cuts)
-    res <- lapply(atacFrag, function(dt) {
-        dt[,width:=end-start+1]
-        # check if max(cuts) covers max(width)
-        if (max(dt$width) > cuts[length(cuts)])
-            cuts[length(cuts)+1] <- max(dt$width)
-
-        dt[,type:=as.numeric(cut(width, breaks = cuts))]
-        if (length(unique(dt$type))==1) {
-            warnings("All fragments fell into 1 type")
-        } else if(length(unique(dt$type))>=6) {
-            stop("Too many types!")
-        }
-        for (i in unique(dt$type)) {
-            dt[, paste0("type_",i) := as.integer(type == i)]
-        }
-        dt
-
-    })
-    res
+    type <- .bincode(width, c(cuts, Inf), right=TRUE, include.lowest=FALSE)
+    if (length(unique(type)) >= 6) stop("Too many types!")
+    type
 }
-
-#' @title Internal Fragment Binning
-#'
-#' @description
-#' To assign each fragment to a GC- and FL-bin based on its GC-content and
-#' length by quantile binning
-#'
-#' @param atacFrag a list of data tables containing fragments information of
-#' each sample
-#' @param nWidthBins and @param nGCBins the number of FL and GC bins,
-#' respectively
-#' @param genome the reference genome
-#' @param BPPARAM Bioconductor parallel backend (defaults to SerialParam)
-#' @author Jiayi Wang
-#' @import BiocParallel
-#' @importFrom data.table rbindlist as.data.table
-#' @noRd
-.getBins <- function(atacFrag,
-    nWidthBins = 30,
-    nGCBins = 10,
-    genome,
-    BPPARAM = BiocParallel::bpparam()) {
-
-    print("start binning")
-    fragDts <- BiocParallel::bplapply(atacFrag, BPPARAM = BPPARAM, \(dt) {
-        gr <- .dtToGr(dt)
-        gr <- .getGCContent(gr, genome = genome)
-        dt <- as.data.table(gr)
-        setnames(dt, "fragWidth", "width")
-        dt
-    })
-
-    idCol <- "sample"
-    fragDt <- rbindlist(fragDts, idcol=idCol)
-    fragDt[, count := 1L]
-    fragDt <- fragDt[!is.na(gc)]
-    rm(fragDts)
-
-    widthIntervals <- unique(quantile(fragDt$width,
-        probs = seq(0,1,by=1/nWidthBins)))
-    GCIntervals <-  unique(quantile(fragDt$gc,
-        probs = seq(0,1,by=1/nGCBins)))
-
-
-    fragDt[,widthBin:=cut(width,
-        breaks=widthIntervals,
-        include.lowest=TRUE, labels=FALSE)]
-    fragDt[,GCBin:=cut(gc,
-        breaks=GCIntervals,
-        include.lowest=TRUE, labels=FALSE)]
-    print("end binning")
-
-    fragDt
-}
-
-# .getBins <- function(atacFrag,
-#     nWidthBins = 30,
-#     nGCBins = 10,
-#     genome,
-#     BPPARAM=BiocParallel::bpparam()) {
-#     print("start binning")
-#     fragDts <- BiocParallel::bplapply(atacFrag, BPPARAM=BPPARAM, \(dt){
-#         gr <- dtToGr(dt)
-#         gr <- .getGCContent(gr, genome = genome)
-#         dt <- as.data.table(gr)
-#         dt
-#     })
-#
-#     idCol <- "sample"
-#     fragDt <- rbindlist(fragDts, idcol=idCol)
-#
-#     rm(fragDts)
-#
-#     widthIntervals <- unique(quantile(fragDt$width,
-#         probs = seq(0,1,by=1/nWidthBins)))
-#     GCIntervals <-  unique(quantile(fragDt$gc,
-#         probs = seq(0,1,by=1/nGCBins)))
-#
-#
-#     fragDt[,widthBin:=cut(width,
-#         breaks=widthIntervals,
-#         include.lowest=TRUE, labels=FALSE)]
-#     fragDt[,GCBin:=cut(gc,
-#         breaks=GCIntervals,
-#         include.lowest=TRUE, labels=FALSE)]
-#     print("end binning")
-#
-#     fragDt
-# }
-
-
 
 #' @title Fragment Weighting for Bias Correction
+#'
 #' @description
 #' Internal function to compute weights based on Fragment Length and GC content
-#' bins to align sample frequencies.
+#' bins to align sample frequencies. Fragments are binned according to their
+#' length and GC content (by quantile binning), and the weight of a fragment
+#' is the (across-sample) mean frequency of its bin divided by the frequency
+#' of its bin in its own sample.
 #'
-#' @param atacFrag A \code{list} or \code{CompressedSplitData.table} of fragments.
-#' @param genome A \code{BSgenome} object or character string.
+#' @param frags A \code{list} (one element per sample) of lists with the
+#'   elements \code{chr}, \code{start} and \code{end} of the fragments.
+#' @param genome A \code{BSgenome} object or \code{FaFile}.
 #' @param smooth Logical; whether to apply 2D smoothing to weights.
 #' @param nWidthBins,nGCBins Integer; number of bins for FL and GC.
 #' @param aRange Numeric; bandwidth for smoothing.
-#' @param ... Additional arguments passed to \code{fields::smooth.2d}.
+#' @return A list (one element per sample) of lists with the elements
+#'   \code{chr}, \code{start}, \code{end} (trimmed to the genome) and \code{w}
+#'   (the weight) of the fragments. Fragments for which the GC content could 
+#'   not be computed (e.g. on sequences that are not in the genome) are dropped.
 #' @author Jiayi Wang
-#' @import data.table
-#' @import fields
+#' @importFrom fields smooth.2d
 #' @noRd
-
-.weightFragments <- function (atacFrag,
+.weightFragments <- function (frags,
     genome,
     smooth,
     nWidthBins=30,
     nGCBins=10,
-    aRange=0,
-    ...) {
+    aRange=0) {
 
-    fragDt <- .getBins(atacFrag, genome = genome,
-        nWidthBins = nWidthBins, nGCBins = nGCBins)
-    fragDt[, bin := .GRP, by = .(widthBin, GCBin)]
-    fragDt[,count_bin:=sum(count), by=.(sample, bin)]
-    dt <- unique(fragDt[, .(sample, count_bin, bin)], by = c("sample", "bin"))
-    dt[,freq_bin:=(count_bin+1L)/(sum(count_bin)+1L),by=sample]
-    dt[,mean_freq_bin:=mean(freq_bin, na.rm=TRUE),by=bin]
-    dt[,weight:=mean_freq_bin/freq_bin]
-    fragDt <- fragDt[, !duplicated(names(fragDt)), with = FALSE]
-    fragDt <- merge(fragDt, dt[, .(bin, sample, weight)],
-        by = c("bin", "sample"), all.x = TRUE)
+    slen <- seqlengths(GenomeInfoDb::seqinfo(genome))
+    gcs <- .gcContent(genome, frags)
+    frags <- lapply(seq_along(frags), function(i) {
+        f <- frags[[i]]
+        gc <- gcs[[i]]
+        ok <- which(!is.na(gc))
+        chr <- f$chr[ok]
+        len <- if (is.factor(chr)) unname(slen[levels(chr)])[as.integer(chr)] else
+            unname(slen[chr])
+        # as in trim(): fragments are clipped to the sequence
+        start <- pmax(f$start[ok], 1L)
+        end <- pmin(f$end[ok], len)
+        list(chr=chr, start=start, end=end, fragWidth=end - start + 1L,
+             gc=gc[ok])
+    }) |> setNames(names(frags))
+    rm(gcs)
+
+    widthIntervals <- unique(quantile(unlist(lapply(frags, `[[`, "fragWidth"), 
+            use.names=FALSE), probs = seq(0,1,by=1/nWidthBins), names=FALSE))
+    GCIntervals <- unique(quantile(unlist(lapply(frags, `[[`, "gc"), 
+            use.names=FALSE), probs = seq(0,1,by=1/nGCBins), names=FALSE))
+    nW <- length(widthIntervals) - 1L
+    nG <- length(GCIntervals) - 1L
+
+    # joint bin (widthBin, GCBin) of each fragment, and counts per sample & bin
+    bins <- lapply(frags, function(f) {
+        widthBin <- cut(f$fragWidth, breaks=widthIntervals,
+            include.lowest=TRUE, labels=FALSE)
+        GCBin <- cut(f$gc, breaks=GCIntervals, include.lowest=TRUE, labels=FALSE)
+        (widthBin - 1L) * nG + GCBin
+    })
+    counts <- t(vapply(bins, tabulate, integer(nW*nG), nbins=nW*nG))
+    present <- counts > 0L
+    freq <- (counts + 1L) / (rowSums(counts) + 1L)
+    # mean frequency of each bin across the samples in which it is observed
+    meanFreq <- colSums(freq * present) / pmax(colSums(present), 1L)
+    weights <- rep(meanFreq, each=nrow(freq)) / freq
 
     if (smooth) {
-        fb <- fragDt[,c("sample","GCBin","widthBin","weight")]
-        fb <- unique(fb)
-        dts <- lapply(split(fb, fb$sample), function(dt) {
-            dt[,logWeight:=log2(weight)]
-            sm <- smooth.2d(dt$logWeight, x=cbind(dt$widthBin, dt$GCBin),
-                surface=FALSE,
-                nrow=length(unique(fragDt$widthBin)),
-                ncol=length(unique(fragDt$GCBin)),
-                aRange=aRange)
-            dimnames(sm) <- list(levels(dt$widthBin), levels(factor(dt$GCBin)))
-            sm
-        })
-        tbl <- reshape2::melt(dts)
-        names(tbl) <- c("widthBin", "GCBin", "smooth", "sample")
-        fragDt <- merge(fragDt,
-            tbl,
-            by = c("GCBin", "widthBin", "sample"),
-            allow.cartesian=TRUE)
-        fragDt[,weight:=2^smooth]
-
+        for (i in seq_along(frags)) {
+            cells <- which(present[i,])
+            sm <- smooth.2d(log2(weights[i,cells]),
+                x=cbind((cells-1L) %/% nG + 1L, (cells-1L) %% nG + 1L),
+                surface=FALSE, nrow=nW, ncol=nG, aRange=aRange)
+            # matrix of (widthBin, GCBin) -> same order as the joint bins
+            weights[i,] <- 2^as.vector(t(sm))
+        }
     }
 
-    split(fragDt, fragDt$sample)
+    lapply(seq_along(frags), function(i) {
+        f <- frags[[i]]
+        list(chr=f$chr, start=f$start, end=f$end, w=weights[i, bins[[i]]])
+    }) |> setNames(names(frags))
 }
 
 #' @title .weightPeaks
@@ -248,11 +166,13 @@
     ...
 ) {
 
-    peaks <- data.table::as.data.table(peakRanges)
-    peaks$peakID <- seq_len(nrow(peaks))
+    overlap <- match.arg(overlap)
+    frags <- lapply(atacFrag, function(dt) {
+        list(chr=dt$seqnames, start=as.integer(dt$start), end=as.integer(dt$end))
+    })
 
     if (fragWeight) {
-        atacFrag <- .weightFragments(atacFrag,
+        frags <- .weightFragments(frags,
             genome = genome,
             smooth = smooth,
             nGCBins = nGCBins,
@@ -260,41 +180,32 @@
             aRange = aRange)
     }
 
-    atacFrag <- .getType(atacFrag, cuts = cuts)
-    fragCounts <- lapply(atacFrag, function(frag) {
-        types <- names(frag)[grepl("^type_", names(frag))]
-        if (!fragWeight) frag[, count := 1L]
-        if (fragWeight) {
-            frag[,count:=weight*count]
-            frag[,(types) := lapply(.SD, function(x) x*weight),
-                .SDcols = types]
-        }
-        fragGR <- .dtToGr(frag)
-        hits <- findOverlaps(fragGR, peakRanges, type = overlap)
-        overlaps <- cbind(frag[queryHits(hits),],
-            peaks[subjectHits(hits), c("peakID")])
-        tmp <- overlaps[, c(list(counts = sum(count, na.rm = TRUE)),
-            list(mean_width = mean(width, na.rm = TRUE)),
-            list(median_width = median(width, na.rm = TRUE)),
-            lapply(.SD, sum, na.rm = TRUE)),
-            by = peakID, .SDcols = c(types)]
+    for (n in names(frags)) {
+        frags[[n]]$type <- .getType(frags[[n]]$end - frags[[n]]$start + 1L,
+                                    cuts = cuts)
+    }
+    # the types that are observed, in order of appearance
+    types <- unique(unlist(lapply(frags, function(f) unique(f$type[!is.na(f$type)]))))
+    nTypes <- if (length(types)) max(types) else 0L
 
-        res <- data.table(peakID = seq_len(nrow(peaks)))
-        res <- merge(res, tmp, all =TRUE)
-        res[is.na(res)] <- 0
-        res
-
+    stats <- lapply(frags, function(f) {
+        .fragOverlapStats(f$chr, f$start, f$end, peakRanges, w = f$w,
+                          type = f$type, nTypes = nTypes, overlap = overlap)
     })
 
-    cols <- names(fragCounts[[1]])[grepl("^type_|counts|width",
-        names(fragCounts[[1]]))]
-    allCounts <- lapply(cols, function(x) {
-        lst <- lapply(fragCounts, function(.) data.frame(.)[,x])
-        mat <- do.call(cbind, lst)
-        colnames(mat) <- names(fragCounts)
+    bySample <- function(FUN) {
+        mat <- do.call(cbind, lapply(stats, FUN))
+        colnames(mat) <- names(frags)
         mat
-    })
-    names(allCounts) <- cols
+    }
+    allCounts <- list(
+        counts = bySample(\(x) x$counts),
+        mean_width = bySample(\(x) x$mean_width),
+        median_width = bySample(\(x) x$median_width))
+    for (i in types) {
+        allCounts[[paste0("type_", i)]] <- bySample(\(x) x$types[, i])
+    }
+
     if (peakWeight) {
         allCounts[["counts"]] <- .weightPeaks(allCounts[["counts"]])
         allCounts[["type_1"]] <- .weightPeaks(allCounts[["type_1"]])
@@ -302,6 +213,17 @@
     return(SummarizedExperiment(assays = allCounts, rowRanges = peakRanges))
 }
 
+.coerceFragStyle <- function(dt, genome, coerceToGenome = TRUE) {
+    sn <- dt$seqnames
+    lvls <- if (is.factor(sn)) levels(sn) else unique(as.character(sn))
+    tmp <- GRanges(lvls, IRanges(1L, 1L))
+    newlvls <- as.character(seqnames(
+        .coerceSeqlevelsStyle(tmp, genome = genome,
+                              coerceToGenome = coerceToGenome)))
+    sn <- if (is.factor(sn)) as.integer(sn) else match(as.character(sn), lvls)
+    data.table(seqnames=factor(newlvls[sn], levels=unique(newlvls)),
+               start=as.integer(dt$start), end=as.integer(dt$end))
+}
 
 #' @title Count (Weighted) Fragments in Peak Regions
 #'
@@ -404,15 +326,8 @@ getWeightedCounts <- function(
         coerceToGenome = coerceToGenome
     )
 
-    atacFrag <- lapply(atacFrag, function(dt) {
-        gr <- .dtToGr(dt)
-        gr <- .coerceSeqlevelsStyle(
-            gr,
-            genome = genome,
-            coerceToGenome = coerceToGenome
-        )
-        as.data.table(gr)
-    })
+    atacFrag <- lapply(atacFrag, .coerceFragStyle, genome = genome,
+                       coerceToGenome = coerceToGenome)
 
     atacFrag <- .filterFrags(atacFrag, min = minFrag, max = maxFrag)
 

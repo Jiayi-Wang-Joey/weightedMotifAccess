@@ -56,6 +56,7 @@ getInteractionsDeviations <- function(se, annotation, bait, minCount=20, ...){
 #' @param metric Either 'overlap', 'jaccard', or 'overlapCoef'.
 #'
 #' @returns A matrix of pairwise metric values.
+#' @noRd
 .colOverlaps <- function(x, y=NULL, metric=c("overlap","jaccard","overlapCoef")){
   metric <- match.arg(metric)
   x <- as(x, "lMatrix")

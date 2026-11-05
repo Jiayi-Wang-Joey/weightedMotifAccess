@@ -188,3 +188,81 @@ test_that("a single sample can be passed to 'atac' without a list", {
   expect_equal(assay(getWeightedCounts(atac=dt2, ranges=peaks,
                                        genome=genome)), ref)
 })
+
+test_that("minFrag and maxFrag filter the fragments", {
+  skip_if_not_installed("BSgenome.Hsapiens.UCSC.hg38")
+  library(BSgenome.Hsapiens.UCSC.hg38)
+  genome <- BSgenome.Hsapiens.UCSC.hg38
+
+  # well-separated peaks, so that each fragment overlaps a single peak
+  peaks <- GenomicRanges::GRanges("chr1", 
+    IRanges::IRanges(seq(1e6, by=1e5, length.out=50), width=200))
+  s <- GenomicRanges::start(peaks)
+  # per peak, one fragment of each of the lengths 10, 100, 1000 and 4000
+  frag <- data.table::rbindlist(lapply(c(10L, 100L, 1000L, 4000L), function(l)
+    data.table::data.table(seqnames="chr1", start=s, end=s + l - 1L)))
+  count <- function(frag, ...) {
+    sum(assay(getWeightedCounts(atac=frag, ranges=peaks, genome=genome, ...),
+              "counts"))
+  }
+  expect_equal(count(frag, minFrag=1, maxFrag=1e6), 4*length(peaks))
+  expect_equal(count(frag), 2*length(peaks))   # defaults: 30-3000
+  expect_equal(count(frag, minFrag=50, maxFrag=500), length(peaks))
+  expect_equal(count(frag, minFrag=100, maxFrag=1000), 2*length(peaks))
+
+  # the same goes with fragment weighting: filtering is equivalent to 
+  # removing the fragments beforehand
+  set.seed(1)
+  frag <- data.table::data.table(seqnames="chr1", start=rep(s, each=40))
+  frag[, end := start + sample(10:4000, .N, replace=TRUE)]
+  w <- frag$end - frag$start + 1L
+  kept <- frag[w >= 50 & w <= 500]
+  expect_lt(nrow(kept), nrow(frag))
+  a <- getWeightedCounts(frag, peaks, genome, fragWeight=TRUE, minFrag=50, 
+                         maxFrag=500)
+  b <- getWeightedCounts(kept, peaks, genome, fragWeight=TRUE, minFrag=1, 
+                         maxFrag=1e6)
+  expect_equal(assay(a, "counts"), assay(b, "counts"))
+})
+
+test_that("getWeightedCounts works with a genome given as a FaFile", {
+  set.seed(1)
+  chrs <- c(chr1=300000L, chr2=200000L)
+  seqs <- Biostrings::DNAStringSet(vapply(chrs, function(l)
+    paste(sample(c("A", "C", "G", "T"), l, TRUE, prob=c(.3, .2, .2, .3)), 
+          collapse=""), character(1)))
+  fa <- tempfile(fileext=".fa")
+  Biostrings::writeXStringSet(seqs, fa)
+  Rsamtools::indexFa(fa)
+  on.exit(unlink(c(fa, paste0(fa, ".fai"))))
+  genome <- Rsamtools::FaFile(fa)
+
+  peaks <- GenomicRanges::GRanges(rep(names(chrs), each=50), 
+    IRanges::IRanges(rep(seq(1000, by=3000, length.out=50), 2), width=500))
+  n <- 6000
+  mkFrags <- function() {
+    ch <- sample(names(chrs), n, TRUE, prob=chrs)
+    st <- as.integer(runif(n, 1, chrs[ch]-3000))
+    data.table::data.table(seqnames=ch, start=st, 
+                           end=st + sample(c(40:700, 700:2000), n, TRUE))
+  }
+  frags <- list(S1=mkFrags(), S2=mkFrags())
+
+  se <- getWeightedCounts(frags, peaks, genome)
+  expect_equal(dim(se), c(length(peaks), 2L))
+  expect_equal(GenomeInfoDb::seqlengths(se), chrs)
+  # without weights: the number of fragments overlapping each peak
+  ref <- vapply(frags, function(d) GenomicRanges::countOverlaps(peaks,
+    GenomicRanges::GRanges(d$seqnames, IRanges::IRanges(d$start, d$end))), 
+    integer(length(peaks)))
+  expect_equal(unname(assay(se, "counts")), unname(ref))
+
+  for (smooth in c(FALSE, TRUE)) {
+    sew <- getWeightedCounts(frags, peaks, genome, fragWeight=TRUE, 
+                             smooth=smooth, nWidthBins=5, nGCBins=4)
+    expect_true(all(is.finite(assay(sew, "counts"))))
+    expect_true(all(assay(sew, "counts") >= 0))
+    # weights are close to 1 for samples drawn from the same distribution
+    expect_lt(abs(sum(assay(sew, "counts"))/sum(ref) - 1), 0.2)
+  }
+})

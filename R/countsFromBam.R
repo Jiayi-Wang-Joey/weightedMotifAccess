@@ -59,6 +59,10 @@
 #' @param ... Passed to `ScanBamParam`
 #' @importFrom S4Vectors from to metadata countSubjectHits splitAsList
 #' @importFrom BiocParallel bpnworkers SerialParam
+#' @importFrom GenomicRanges countOverlaps
+#' @importFrom GenomeInfoDb keepSeqlevels
+#' @importFrom Rsamtools BamFile idxstatsBam scanBamFlag
+#' @importFrom GenomicAlignments readGAlignments isProperPair
 #' 
 #' @return A \code{\link[SummarizedExperiment]{RangedSummarizedExperiment}} 
 #'   with a 'counts' assay.

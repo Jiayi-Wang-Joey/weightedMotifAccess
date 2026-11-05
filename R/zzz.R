@@ -7,5 +7,7 @@ utils::globalVariables(c(
     "freq_bin", "mean_freq_bin", "weight", "logWeight", "peakID",
     "type", "width", "sample",
     # utils.R
-    "chr", "col_width", "col_depth", "V1"
+    "chr", "col_width", "col_depth", "V1",
+    # weightedInsertions2.R
+    "m", "pk", "s", "j"
 ))

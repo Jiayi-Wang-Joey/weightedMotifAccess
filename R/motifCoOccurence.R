@@ -56,6 +56,7 @@
 #' @export
 #' @importFrom motifmatchr matchMotifs
 #' @importFrom Rsamtools FaFile
+#' @importFrom IRanges findOverlapPairs
 motifCoOccurence <- function(motifs, pairs, regions, genome, centerDist=TRUE,
                              minDist=5, maxDist=50, exclusiveDist=TRUE,
                              restrictToRegions=FALSE,

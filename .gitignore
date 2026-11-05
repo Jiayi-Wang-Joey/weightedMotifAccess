@@ -60,3 +60,6 @@ R/._utils.R
 **/**/arch
 ._*
 .gitignore
+src/*.o
+src/*.so
+src/*.dll
