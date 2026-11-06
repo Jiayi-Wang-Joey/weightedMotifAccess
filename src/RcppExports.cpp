@@ -40,8 +40,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // overlapStats
-List overlapStats(IntegerVector fs, IntegerVector fe, NumericVector w, IntegerVector ftype, int nTypes, IntegerVector ps, IntegerVector pe, int mode, bool widths);
-RcppExport SEXP _weightedMotifAccess_overlapStats(SEXP fsSEXP, SEXP feSEXP, SEXP wSEXP, SEXP ftypeSEXP, SEXP nTypesSEXP, SEXP psSEXP, SEXP peSEXP, SEXP modeSEXP, SEXP widthsSEXP) {
+List overlapStats(IntegerVector fs, IntegerVector fe, NumericVector w, IntegerVector ftype, int nTypes, IntegerVector ps, IntegerVector pe, int mode, bool widths, IntegerVector fw);
+RcppExport SEXP _weightedMotifAccess_overlapStats(SEXP fsSEXP, SEXP feSEXP, SEXP wSEXP, SEXP ftypeSEXP, SEXP nTypesSEXP, SEXP psSEXP, SEXP peSEXP, SEXP modeSEXP, SEXP widthsSEXP, SEXP fwSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -54,7 +54,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerVector >::type pe(peSEXP);
     Rcpp::traits::input_parameter< int >::type mode(modeSEXP);
     Rcpp::traits::input_parameter< bool >::type widths(widthsSEXP);
-    rcpp_result_gen = Rcpp::wrap(overlapStats(fs, fe, w, ftype, nTypes, ps, pe, mode, widths));
+    Rcpp::traits::input_parameter< IntegerVector >::type fw(fwSEXP);
+    rcpp_result_gen = Rcpp::wrap(overlapStats(fs, fe, w, ftype, nTypes, ps, pe, mode, widths, fw));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -94,7 +95,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_weightedMotifAccess_windowCounts", (DL_FUNC) &_weightedMotifAccess_windowCounts, 4},
     {"_weightedMotifAccess_weightedColSums", (DL_FUNC) &_weightedMotifAccess_weightedColSums, 5},
-    {"_weightedMotifAccess_overlapStats", (DL_FUNC) &_weightedMotifAccess_overlapStats, 9},
+    {"_weightedMotifAccess_overlapStats", (DL_FUNC) &_weightedMotifAccess_overlapStats, 10},
     {"_weightedMotifAccess_overlapGroups", (DL_FUNC) &_weightedMotifAccess_overlapGroups, 8},
     {"_weightedMotifAccess_gcFraction", (DL_FUNC) &_weightedMotifAccess_gcFraction, 4},
     {NULL, NULL, 0}

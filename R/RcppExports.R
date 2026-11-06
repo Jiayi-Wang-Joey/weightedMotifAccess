@@ -9,8 +9,8 @@
     .Call(`_weightedMotifAccess_weightedColSums`, p, i, x, w, wcol)
 }
 
-.overlapStats <- function(fs, fe, w, ftype, nTypes, ps, pe, mode, widths) {
-    .Call(`_weightedMotifAccess_overlapStats`, fs, fe, w, ftype, nTypes, ps, pe, mode, widths)
+.overlapStats <- function(fs, fe, w, ftype, nTypes, ps, pe, mode, widths, fw) {
+    .Call(`_weightedMotifAccess_overlapStats`, fs, fe, w, ftype, nTypes, ps, pe, mode, widths, fw)
 }
 
 .overlapGroups <- function(fs, fe, grp, wi, fid, ps, pe, mode) {

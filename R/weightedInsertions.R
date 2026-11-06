@@ -202,7 +202,7 @@ weightedInsertions <- function(lf, peaks, motifMatches, extension=200L,
     if(length(wp)>0)
       peakCounts[wp] <- as.integer(.overlapStats(pos, pos, numeric(0), 
                          integer(0), 0L, start(peaks)[wp], end(peaks)[wp], 
-                         0L, FALSE)$counts)
+                         0L, FALSE, integer(0))$counts)
     
     wc <- w[p2chr[w]==chr]
     if(length(wc)==0) next

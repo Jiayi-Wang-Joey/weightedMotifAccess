@@ -15,14 +15,23 @@ NULL
 # w:           optional weights of the fragments
 # type:        optional integer type (1..nTypes) of each fragment
 # overlap:     type of overlap (see ?GenomicRanges::findOverlaps)
+# insertions:  if TRUE, the insertion events (i.e. the start and the end of each
+#              fragment) are counted instead of the fragments. Each fragment 
+#              then contributes up to two counts, of weight `w` (for its start)
+#              and `w2` (for its end; `w` if NULL), and insertions with an NA
+#              weight are ignored. The widths (and types) are those of the
+#              fragments. Only the "any" overlap makes sense in this case.
 #
 # Returns a list with one element per region (and, for 'types', one column per
 # type): the summed weight of the overlapping fragments ('counts'), the
 # 'mean_width' and 'median_width' of those fragments, and the summed weight of
 # each fragment type ('types'). All are 0 for regions with no overlap.
 .fragOverlapStats <- function(chr, st, en, peaks, w=NULL, type=NULL, nTypes=0L,
-                              overlap="any", widths=TRUE){
+                              overlap="any", widths=TRUE, insertions=FALSE,
+                              w2=NULL){
   mode <- match(match.arg(overlap, .overlapModes), .overlapModes) - 1L
+  if(insertions && mode!=0L) 
+    stop("Only overlap='any' is meaningful when counting insertions.")
   np <- length(peaks)
   out <- list(counts=numeric(np), mean_width=numeric(np),
               median_width=numeric(np), types=matrix(0, np, nTypes))
@@ -32,11 +41,32 @@ NULL
   pe <- end(peaks)
   for(ch in intersect(names(fi), names(pi))){
     i <- fi[[ch]]
-    i <- i[order(st[i], method="radix")]
     p <- pi[[ch]]
-    r <- .overlapStats(st[i], en[i], if(is.null(w)) numeric(0) else w[i],
-                       if(is.null(type)) integer(0) else type[i], nTypes,
-                       ps[p], pe[p], mode, widths)
+    if(insertions){
+      s1 <- st[i]
+      e1 <- en[i]
+      fw <- e1-s1+1L
+      pos <- c(s1, e1)
+      rm(s1, e1)
+      fw <- c(fw, fw)
+      ww <- if(is.null(w)) NULL else c(w[i], if(is.null(w2)) w[i] else w2[i])
+      tt <- if(is.null(type)) NULL else rep(type[i], 2L)
+      if(!is.null(ww) && anyNA(ww)){
+        ok <- !is.na(ww)
+        pos <- pos[ok]; fw <- fw[ok]; ww <- ww[ok]
+        if(!is.null(tt)) tt <- tt[ok]
+      }
+      o <- order(pos, method="radix")
+      r <- .overlapStats(pos[o], pos[o], if(is.null(ww)) numeric(0) else ww[o],
+                         if(is.null(tt)) integer(0) else tt[o], nTypes, ps[p], 
+                         pe[p], mode, widths, fw[o])
+      rm(pos, fw, ww, tt, o)
+    }else{
+      i <- i[order(st[i], method="radix")]
+      r <- .overlapStats(st[i], en[i], if(is.null(w)) numeric(0) else w[i],
+                         if(is.null(type)) integer(0) else type[i], nTypes,
+                         ps[p], pe[p], mode, widths, integer(0))
+    }
     out$counts[p] <- r$counts
     if(widths){
       out$mean_width[p] <- r$mean_width

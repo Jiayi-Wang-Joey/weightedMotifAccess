@@ -87,12 +87,15 @@ test_that("getWeightedCounts accepts file paths and GRanges for 'atac'", {
   atacFrag <- list(S1=makeFrags(1), S2=makeFrags(2))
   ref <- assay(getWeightedCounts(atac=atacFrag, ranges=peaks, genome=genome))
 
-  # the same fragments written out as plain .bed and as gzipped .tsv
+  # the same fragments written out as plain .bed and as gzipped .tsv (with
+  # 0-based starts, as in the BED format)
+  bedFrag <- lapply(atacFrag, function(x) { x <- data.table::copy(x); 
+                                            x[, start := start - 1L]; x })
   beds <- vapply(names(atacFrag), function(n) tempfile(fileext=".bed"), "")
   tsvs <- vapply(names(atacFrag), function(n) tempfile(fileext=".tsv.gz"), "")
   for (n in names(atacFrag)) {
-    data.table::fwrite(atacFrag[[n]], beds[[n]], sep="\t", col.names=FALSE)
-    data.table::fwrite(atacFrag[[n]], tsvs[[n]], sep="\t", col.names=FALSE)
+    data.table::fwrite(bedFrag[[n]], beds[[n]], sep="\t", col.names=FALSE)
+    data.table::fwrite(bedFrag[[n]], tsvs[[n]], sep="\t", col.names=FALSE)
   }
 
   expect_equal(assay(getWeightedCounts(atac=beds, ranges=peaks,
@@ -126,8 +129,10 @@ test_that("commented headers and extra columns are read without warnings", {
   # first three are used, and no warning is emitted.
   lines <- c("# id=mysample", "# description=whatever",
              "chr1\t100\t200\textra\t2", "chr1\t300\t400\textra\t1")
-  expected <- data.table::data.table(seqnames="chr1", start=c(100L, 300L),
-                                     end=c(200L, 400L))
+  # the (0-based) BED starts are converted to 1-based, and chromosomes are
+  # read as factors
+  expected <- data.table::data.table(seqnames=factor("chr1"), 
+                                     start=c(101L, 301L), end=c(200L, 400L))
 
   plain <- tempfile(fileext=".tsv")
   writeLines(lines, plain)
@@ -177,10 +182,13 @@ test_that("a single sample can be passed to 'atac' without a list", {
   # a bare path gives the same counts, but is named after the file rather
   # than falling back to "sample1"
   f <- tempfile(fileext=".bed")
-  data.table::fwrite(dt, f, sep="\t", col.names=FALSE)
+  dt0 <- data.table::copy(dt)[, start := start - 1L]  # 0-based starts
+  data.table::fwrite(dt0, f, sep="\t", col.names=FALSE)
   fromFile <- getWeightedCounts(atac=f, ranges=peaks, genome=genome)
   expect_equal(colnames(fromFile), sub("\\.bed$", "", basename(f)))
   expect_equal(unname(assay(fromFile)), unname(ref))
+  expect_equal(assay(fromFile, "mean_width"), 
+               assay(bare, "mean_width"), ignore_attr=TRUE)
 
   # 'chr' is accepted as an alias for 'seqnames'
   dt2 <- data.table::copy(dt)

@@ -9,5 +9,7 @@ utils::globalVariables(c(
     # utils.R
     "chr", "col_width", "col_depth", "V1",
     # weightedInsertions2.R
-    "m", "pk", "s", "j"
+    "m", "pk", "s", "j",
+    # importFragments.R, WeightModel.R
+    "start", "n", "w", "v", "val"
 ))

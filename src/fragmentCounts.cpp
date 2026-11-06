@@ -138,16 +138,21 @@ struct RangeIndex {
 // ps, pe:  start and end of the query ranges (need not be sorted)
 // mode:    overlap type (see RangeIndex)
 // widths:  whether to compute the mean and median widths
+// fw:      if of non-zero length, the width to attribute to each range (e.g.
+//          that of the fragment from which an insertion comes) in the mean and
+//          median widths, instead of the width of the range itself
 // [[Rcpp::export(name=".overlapStats")]]
 List overlapStats(IntegerVector fs, IntegerVector fe, NumericVector w,
                   IntegerVector ftype, int nTypes, IntegerVector ps,
-                  IntegerVector pe, int mode, bool widths) {
+                  IntegerVector pe, int mode, bool widths, IntegerVector fw) {
   R_xlen_t nf = fs.size(), np = ps.size();
   if (fe.size() != nf) stop("`fs` and `fe` should have the same length");
   if (pe.size() != np) stop("`ps` and `pe` should have the same length");
   bool useW = w.size() > 0, useT = nTypes > 0;
   if (useW && w.size() != nf) stop("`w` should be empty or as long as `fs`");
   if (useT && ftype.size() != nf) stop("`ftype` should be as long as `fs`");
+  bool useFw = fw.size() > 0;
+  if (useFw && fw.size() != nf) stop("`fw` should be empty or as long as `fs`");
   RangeIndex idx(fs, fe, mode);
 
   NumericVector counts(np), meanW(widths ? np : 0), medW(widths ? np : 0);
@@ -166,7 +171,7 @@ List overlapStats(IntegerVector fs, IntegerVector fe, NumericVector w,
       if (useT && ftype[i] != NA_INTEGER && ftype[i] >= 1 && ftype[i] <= nTypes)
         types(k, ftype[i] - 1) += wi;
       if (widths) {
-        int wd = fe[i] - fs[i] + 1;
+        int wd = useFw ? fw[i] : fe[i] - fs[i] + 1;
         sw += wd;
         buf.push_back(wd);
       }

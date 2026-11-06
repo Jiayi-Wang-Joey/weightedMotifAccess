@@ -23,13 +23,21 @@ a `bias` column in its `rowData`.}
 
 \item{genome}{A BSgenome or FaFile object.}
 
+\item{bg}{Optional pre-computed background (a `bcvBackground` object, as 
+produced by \code{\link[betterChromVAR]{computeBackgrounds}}). If given, 
+the deviations are computed with 
+\code{\link[betterChromVAR]{computeDeviationsAnalytic}} from this 
+background; otherwise (default) they are computed with
+\code{\link[betterChromVAR]{betterChromVAR}}, which estimates it.}
+
 \item{nDistQuantiles}{The number of distance quantiles between the motif 
 matches (up to `maxDist`)}
 
 \item{maxDist}{The maximum distance between matches.}
 
 \item{...}{Any further argument passed to 
-\code{\link[betterChromVAR]{betterChromVAR}}.}
+\code{\link[betterChromVAR]{betterChromVAR}} (or to 
+\code{\link[betterChromVAR]{computeDeviationsAnalytic}} if `bg` is given).}
 }
 \value{
 A SummarizedExperiment object of deviations for different types of
@@ -41,7 +49,7 @@ the pair of motifs at given distances from each other.
 }
 \details{
 Motif pairs are split according to the distance between their centers up to
-`maxDist` (default 300) into `nDistQuantiles` (default 4) similarly-populated
+`maxDist` (default 500) into `nDistQuantiles` (default 5) similarly-populated
 quantiles. Deviations are reported for these different bins, as well as sites
 harboring only a single motif.
 }

@@ -196,11 +196,18 @@ discoverMotifInteractions <- function(dev, group, covar=c(), global=FALSE,
 #' @param motifs A named pair of motifs, in a format recognized by 
 #'   \code{\link[motifmatchr]{matchMotif}}.
 #' @param genome A BSgenome or FaFile object.
+#' @param bg Optional pre-computed background (a `bcvBackground` object, as 
+#'   produced by \code{\link[betterChromVAR]{computeBackgrounds}}). If given, 
+#'   the deviations are computed with 
+#'   \code{\link[betterChromVAR]{computeDeviationsAnalytic}} from this 
+#'   background; otherwise (default) they are computed with
+#'   \code{\link[betterChromVAR]{betterChromVAR}}, which estimates it.
 #' @param nDistQuantiles The number of distance quantiles between the motif 
 #'   matches (up to `maxDist`)
 #' @param maxDist The maximum distance between matches.
 #' @param ... Any further argument passed to 
-#'   \code{\link[betterChromVAR]{betterChromVAR}}.
+#'   \code{\link[betterChromVAR]{betterChromVAR}} (or to 
+#'   \code{\link[betterChromVAR]{computeDeviationsAnalytic}} if `bg` is given).
 #' @author Pierre-Luc Germain
 #'
 #' @returns A SummarizedExperiment object of deviations for different types of
@@ -208,7 +215,7 @@ discoverMotifInteractions <- function(dev, group, covar=c(), global=FALSE,
 #' 
 #' @details
 #' Motif pairs are split according to the distance between their centers up to
-#' `maxDist` (default 300) into `nDistQuantiles` (default 4) similarly-populated
+#' `maxDist` (default 500) into `nDistQuantiles` (default 5) similarly-populated
 #' quantiles. Deviations are reported for these different bins, as well as sites
 #' harboring only a single motif.
 #' @export

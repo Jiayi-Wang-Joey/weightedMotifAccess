@@ -57,6 +57,7 @@ Suggests:
     testthat (>= 3.0.0),
     BiocStyle,
     BSgenome.Hsapiens.UCSC.hg38,
+    tn5bias,
     ggplot2,
     sechm
 Remotes:

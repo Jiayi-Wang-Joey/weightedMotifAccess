@@ -20,6 +20,11 @@ getWeightedCounts(
   smooth = FALSE,
   aRange = 1.5,
   coerceToGenome = TRUE,
+  insertions = FALSE,
+  biasType = c("gc", "tn5"),
+  tn5Scale = 1,
+  twoPass = TRUE,
+  BPPARAM = SerialParam(),
   ...
 )
 }
@@ -68,7 +73,53 @@ left to the caller; see the package vignette for the recommended way to do
 this with \code{\link[GenomeInfoDb]{keepStandardChromosomes}} before calling
 this function.}
 
-\item{...}{Additional arguments passed to internal weighting functions.}
+\item{insertions}{Logical; whether to count insertion events rather than 
+fragments. If \code{TRUE}, the start and the end of each fragment are taken
+to be the (already shifted) insertion sites, and are counted separately (so 
+that a fragment can contribute up to two counts to a peak, or one count 
+to each of two peaks). The fragment lengths (and types) of the assays are 
+still those of the fragments from which the insertions come. Only the 
+\code{"any"} overlap type applies to insertions. Note that, for the 
+\code{.bed}/\code{.tsv}/\code{.txt} files, the start position is taken to 
+be 0-based (as in the BED format) and converted to 1-based, so that the 
+coordinates of the two insertion sites are \code{start+1} and \code{end}.}
+
+\item{biasType}{The type of bias used (along with the fragment length) to 
+weigh the fragments if \code{fragWeight=TRUE}: either "gc" for the GC content
+of the fragment, or "tn5" for the Tn5 bias of the insertion site (computed 
+with \code{\link[tn5bias]{getSequenceTn5Bias}}, as in 
+\code{\link[tn5bias]{getFragmentEndBias}}). The latter requires 
+\code{insertions=TRUE}, in which case each insertion is weighted according 
+to the bias at its own site and the length of its fragment. Only the 
+insertions within the peaks are considered (they are the only ones that are 
+counted, and the only ones from which the weights are estimated), so that the
+bias is computed only once for each position covered by the peaks, and then 
+looked up.}
+
+\item{tn5Scale}{The scale of the Tn5 bias (see 
+\code{\link[tn5bias]{estimateBiasScale}}). Ignored unless 
+\code{biasType="tn5"}.}
+
+\item{twoPass}{Logical; whether to process the data in two passes when 
+\code{fragWeight=TRUE}. The weights depend on all samples, so that they can 
+not be computed without either keeping the fragments of all samples in memory
+or reading them twice. By default (\code{twoPass=TRUE}), the first pass 
+reads each sample to tabulate the data from which the weights are computed
+(this can be done in parallel, see \code{BPPARAM}), and a second pass reads 
+the samples again to count the weighted fragments, so that at most one 
+sample per worker is in memory at any time. With \code{twoPass=FALSE}, each 
+sample is read only once, but the (compact) fragments of all samples are 
+held in memory. This is faster if memory allows, and \code{BPPARAM} is then 
+not used. Without weighting, each sample is read once and then discarded, 
+whatever the value of \code{twoPass}.}
+
+\item{BPPARAM}{A \code{\link[BiocParallel]{BiocParallelParam}} object 
+defining how to parallelize the processing of the samples. Note that 
+each worker holds a sample in memory.}
+
+\item{...}{Additional arguments passed to internal functions (e.g. 
+\code{overlap}, the type of overlap, which can be "any" (default), "start",
+"end", "within" or "equal").}
 }
 \value{
 A \code{\link[SummarizedExperiment]{SummarizedExperiment}} object
