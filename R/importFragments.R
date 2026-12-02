@@ -2,18 +2,20 @@
 #'
 #' @description
 #' Coerces the various accepted forms of the \code{atac} argument into a named
-#' \code{list} of \code{data.table}s with \code{seqnames}/\code{start}/\code{end}
-#' columns, which is what the rest of the pipeline expects.
+#' \code{list} of samples, each being a data.table, GRanges or file path, which
+#' \code{.importFragment} then reads one at a time into a \code{data.table} with
+#' \code{seqnames}/\code{start}/\code{end} columns (\code{.importFragments} does
+#' both for all samples).
 #'
 #' @param atac A named \code{list} of \code{data.table}s/\code{data.frame}s, a
 #'   named \code{list} of \code{GRanges} or a \code{GRangesList}, or a named
 #'   character vector of file paths. For a single sample, the bare object (one
 #'   \code{data.table}, \code{GRanges} or path) may be passed unwrapped.
-#' @return A named \code{list} of \code{data.table}s.
+#' @return A named \code{list} of samples.
 #' @author Jiayi Wang
 #' @importFrom data.table as.data.table fread setnames
 #' @noRd
-.importFragments <- function(atac) {
+.fragSources <- function(atac) {
     if (is.character(atac)) atac <- as.list(atac)
     if (is(atac, "GRangesList")) atac <- as.list(atac)
     # Single-sample shorthand. This must stay ahead of the is.list() check
@@ -28,8 +30,10 @@
 
     if (is.null(names(atac))) names(atac) <- .fragNames(atac)
 
-    lapply(atac, .importFragment)
+    atac
 }
+
+.importFragments <- function(atac) lapply(.fragSources(atac), .importFragment)
 
 # Derive sample names when the user did not supply any: file basenames without
 # their (possibly compressed) extension, or sample1..N otherwise.
@@ -71,8 +75,13 @@
     if (grepl("\\.bam$", f, ignore.case=TRUE)) {
         .checkFragCols(.readBamFragments(x))
     } else if (grepl(.fragTabularPattern, f, ignore.case=TRUE)) {
+        # the chromosomes are read directly as a factor (more compact)
         dt <- fread(x, skip=.nCommentLines(x), select=1:3,
-            col.names=c("seqnames", "start", "end"))
+            col.names=c("seqnames", "start", "end"),
+            colClasses=list(factor=1L, integer=2:3))
+        # BED starts are 0-based: converting them to 1-based, so that the 
+        # start and end are the positions of the two ends of the fragments
+        dt[, start := start + 1L]
         .checkFragCols(dt)
     } else if (grepl("\\.rds$", f, ignore.case=TRUE)) {
         # may hold either a GRanges or a data.table/data.frame

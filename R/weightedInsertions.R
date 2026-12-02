@@ -37,8 +37,8 @@
 #' @export
 #' @importFrom BiocParallel bplapply bpstop MulticoreParam
 #' @importFrom GenomicRanges sort reduce resize start end seqnames granges
-#' @importFrom GenomicRanges countOverlaps coverage distanceToNearest
-#' @importFrom IRanges IRanges ranges overlapsAny Views
+#' @importFrom GenomicRanges distanceToNearest
+#' @importFrom IRanges IRanges overlapsAny
 #' @importFrom S4Vectors to
 #' @importFrom stats smooth lowess
 #' @examples
@@ -106,16 +106,21 @@ weightedInsertions <- function(lf, peaks, motifMatches, extension=200L,
                             reduced=reduced, BPPARAM=SerialParam())
       }
       rl <- rl[!sapply(rl, is.null)]
-      bigmat <- do.call(rbind, lapply(rl, \(x) x$prof))
+      # chunks are concatenated column-wise (a column is a match)
+      p2idx <- unlist(lapply(rl, \(x) x$p2idx), use.names=FALSE)
+      mat <- new("dgCMatrix", Dim=c(2L*extension+1L, length(p2idx)),
+                 p=c(0L, cumsum(unlist(lapply(rl, \(x) diff(x$prof@p))))),
+                 i=unlist(lapply(rl, \(x) x$prof@i), use.names=FALSE),
+                 x=unlist(lapply(rl, \(x) x$prof@x), use.names=FALSE))
       peakCounts <- Reduce("+", lapply(rl, \(x) x$peakCounts))
-      motif_id <- p2$motif_id[as.integer(row.names(bigmat))]
       depth <- Reduce("+", lapply(rl, \(x) x$nfrags))
-      list( mat=bigmat, motif=motif_id, p2idx=as.integer(row.names(bigmat)), peakCounts=peakCounts, depth=depth )
+      list( mat=mat, motif=p2$motif_id[p2idx], p2idx=p2idx, peakCounts=peakCounts, depth=depth )
     })
     bpstop(BP)
     
   }
 
+  res <- lapply(res, .wiUpgradeRes, W=2L*extension+1L)
   peakCounts <- vapply(res, FUN.VALUE=integer(length(peaks)),
                        FUN=\(x) x$peakCounts)
   peakCounts <- SummarizedExperiment(list(counts=peakCounts), rowRanges=peaks)
@@ -125,17 +130,16 @@ weightedInsertions <- function(lf, peaks, motifMatches, extension=200L,
   
   profiles <- .wiGetProfiles(res, extension, mow, norm=weightMode=="sub",
                              smooth.span=smooth, symm=symm)
-  names(motifs) <- motifs <- colnames(profiles$weights)
   
   if(verbose) message("Computing weighted insertion counts")
   
-  po <- to(distanceToNearest(p2, peaks))
+  # nearest peak of each match (NA if there is none, e.g. on a sequence without
+  # peaks)
+  po <- rep(NA_integer_, length(p2))
+  h <- distanceToNearest(p2, peaks)
+  po[from(h)] <- to(h)
   
-  BP <- .wiNcores2BP(ncores, progress=verbose)
-  wic <- matrix(unlist(bplapply(motifs, BPPARAM=BP, FUN=.wiGetWIC, res=res,
-                                weights=profiles$weights, po=po)),
-                ncol=length(res), byrow=TRUE)
-  row.names(wic) <- motifs
+  wic <- .wiGetWIC(res, weights=profiles$weights, po=po)
   colnames(wic) <- names(res)
   
   if(retFull) profiles$fullRes <- res
@@ -159,47 +163,81 @@ weightedInsertions <- function(lf, peaks, motifMatches, extension=200L,
   BP
 }
 
-# get insertion coverages across motif matches
+# get insertion coverages across motif matches, as a sparse matrix with one
+# column per match (and one row per position around the match, from the 
+# perspective of the motif's strand)
 .wiProcessChunk <- function(x, peaks, p2, shift, reduced, extension=200L){
   chrs <- as.character(unique(seqnames(x)))
   w <- which(as.character(seqnames(p2)) %in% chrs)
   if(length(w)==0 && !any(as.character(seqnames(peaks)) %in% chrs)) return(NULL)
   frags <- length(x)
-  if(shift) x <- resize(x, width(x)-8L, fix="center")
-  x <- sort(GRanges(rep(seqnames(x),2), IRanges(c(start(x), end(x)), width=1L)))
+  st <- start(x)
+  en <- end(x)
+  if(shift){
+    st <- st+4L
+    en <- en-4L
+  }
+  sn <- as.character(seqnames(x))
+  W <- 2L*extension+1L
+  p2chr <- as.character(seqnames(p2))
+  p2start <- start(p2)
+  p2width <- width(p2)
+  p2neg <- as.character(strand(p2))=="-"
+  peakChr <- as.character(seqnames(peaks))
   
-  windows <- resize(granges(p2[w,]), width=2*extension+1L, fix="center")
-  chrs <- intersect(as.character(unique(seqnames(windows))), chrs)
+  peakCounts <- integer(length(peaks))
+  mats <- list()
+  idx <- list()
+  for(chr in chrs){
+    i <- which(sn==chr)
+    # sorted insertion positions
+    pos <- sort.int(c(st[i], en[i]), method="radix")
+    # only the insertions in peaks or motifs are considered
+    rr <- reduce(reduced[as.character(seqnames(reduced))==chr], 
+                 ignore.strand=TRUE)
+    k <- findInterval(pos, start(rr))
+    pos <- pos[k>0L & pos<=end(rr)[pmax(k,1L)]]
+    
+    wp <- which(peakChr==chr)
+    if(length(wp)>0)
+      peakCounts[wp] <- as.integer(.overlapStats(pos, pos, numeric(0), 
+                         integer(0), 0L, start(peaks)[wp], end(peaks)[wp], 
+                         0L, FALSE, integer(0))$counts)
+    
+    wc <- w[p2chr[w]==chr]
+    if(length(wc)==0) next
+    # windows centered on the matches
+    wstart <- start(resize(IRanges(p2start[wc], width=p2width[wc]), W, 
+                           fix="center"))
+    mats[[chr]] <- .windowCounts(pos, wstart, p2neg[wc], W)
+    idx[[chr]] <- wc
+  }
+  if(length(mats)==0) return(NULL)
+  mat <- new("dgCMatrix", Dim=c(W, length(unlist(idx))),
+             p=c(0L, cumsum(unlist(lapply(mats, \(m) diff(m$p))))),
+             i=unlist(lapply(mats, `[[`, "i"), use.names=FALSE),
+             x=unlist(lapply(mats, `[[`, "x"), use.names=FALSE))
+  list(prof=mat, p2idx=unlist(idx, use.names=FALSE), peakCounts=peakCounts, 
+       nfrags=frags)
+}
 
-  x <- x[overlapsAny(x, reduced[as.character(seqnames(reduced)) %in% chrs])]
-  peakCounts <- countOverlaps(peaks, x, minoverlap=1L)
-  cov <- coverage(x)[chrs]
-  cov_lens <- lengths(cov)
-  win_chrs <- as.character(seqnames(windows))
-  in_range <- win_chrs %in% chrs & start(windows) <= cov_lens[win_chrs]
-  w <- w[in_range]
-  windows <- windows[in_range]
-  if(length(w)==0) return(NULL)
-  w2 <- unlist(split(w,seqnames(windows),drop=FALSE)[chrs])
-
-  v <- Views(cov, split(ranges(windows),seqnames(windows),drop=FALSE)[chrs])
-  mat <- views2Matrix(v, 0L)
-
-  neg <- which(strand(p2[w2,])=="-")
-  mat[neg,] <- mat[neg,rev(seq_len(ncol(mat)))]
-  row.names(mat) <- w2
-  rm(v, windows, x)
-  gc(verbose=FALSE)
-  list(prof=as(mat, "sparseMatrix"), peakCounts=peakCounts, nfrags=frags)
+# the counts matrix has one column per match; if it is in the other orientation 
+# (as used in previous versions), transposes it.
+.wiUpgradeRes <- function(x, W){
+  if(nrow(x$mat)!=W && ncol(x$mat)==W) x$mat <- as(Matrix::t(x$mat), "CsparseMatrix")
+  x
 }
 
 # based on insertion coverages across motif matches, get the summed profile and
 # weight profile for each motif
 .wiGetProfiles <- function(res, extension, mow, norm=TRUE, smooth.span=1/30, symm=FALSE){
   profiles <- Reduce("+", lapply(res, \(x){
-    m <- t(rowsum(x$mat, x$motif))
+    # positions x motifs
+    m <- as.matrix(x$mat %*% Matrix::t(fac2sparse(x$motif)))
     1000*m/sum(m)
   }))/length(res)
+  # motifs without any insertion in their windows
+  profiles <- profiles[,colSums(profiles)>0,drop=FALSE]
   meanProf <- rowMeans(profiles)
   weights <- vapply(setNames(colnames(profiles),colnames(profiles)),
               FUN.VALUE=vector("double", 2L*extension+1L),
@@ -222,15 +260,21 @@ weightedInsertions <- function(lf, peaks, motifMatches, extension=200L,
 }
 
 # based on insertion coverages across motif matches and weight profiles, get 
-# the sum weighted insertion counts for each sample/motif
-.wiGetWIC <- function(mn, res, weights, po){
-  unlist(lapply(res, \(x){
-    wmo <- which(x$motif==mn)
-    fromPeak <- po[x$p2idx[wmo]]
-    x <- x$mat[wmo,,drop=FALSE]
-    x <- x %*% Diagonal(x=weights[,mn])
-    o <- order(Matrix::rowSums(x), decreasing=TRUE)
-    wmo2 <- o[!duplicated(fromPeak[o])]
-    sum(x[wmo2,])
-  }))
+# the sum weighted insertion counts for each motif (rows) and sample (columns).
+# Among the matches that have the same nearest peak, only the one with the 
+# highest weighted count is considered.
+.wiGetWIC <- function(res, weights, po){
+  vapply(res, FUN.VALUE=numeric(ncol(weights)), FUN=\(x){
+    m <- x$mat
+    wcol <- match(as.character(x$motif), colnames(weights))
+    s <- .weightedColSums(m@p, m@i, m@x, weights, wcol)
+    pk <- po[x$p2idx]
+    # matches without a peak are all kept
+    pk[is.na(pk)] <- -seq_len(sum(is.na(pk)))
+    d <- data.table(m=wcol, pk=pk, s=s)
+    d <- d[!is.na(m), .(s=max(s)), by=.(m, pk)][, .(s=sum(s)), by=m]
+    out <- setNames(numeric(ncol(weights)), colnames(weights))
+    out[d$m] <- d$s
+    out
+  })
 }

@@ -1,6 +1,6 @@
 Package: weightedMotifAccess
 Title: Differential Motif Accessibility Analysis
-Version: 0.99.0
+Version: 0.99.2
 Authors@R: c(
     person("Jiayi", "Wang", email = "jiayi.wang2@uzh.ch", role = c("aut", "cre")),
     person("Emanuel", "Sonder", role = "aut"),
@@ -10,12 +10,10 @@ Authors@R: c(
 Description: Provides tools for quantifying chromatin accessibility at
     transcription factor motifs from ATAC-seq data, with a focus on
     correcting for fragment-length and GC-content biases through fragment-
-    and peak-level weighting. It further enables the discovery and
-    characterization of interactions between pairs of motifs, testing whether
-    the accessibility response at co-occurring motif pairs differs from that
-    at either motif alone, and how this depends on the distance between the
-    motifs. The package builds on betterChromVAR for computing bias-corrected
-    motif accessibility deviations, and integrates with standard Bioconductor
+    and peak-level weighting. The package builds on betterChromVAR for 
+    computing bias-corrected motif accessibility deviations (see also the motif
+    interaction analysis functions of that package), and integrates with standard
+    Bioconductor
     classes (GRanges, SummarizedExperiment) throughout.
 License: Artistic-2.0
 Depends: R (>= 4.5.0)
@@ -24,18 +22,17 @@ BugReports: https://github.com/Jiayi-Wang-Joey/weightedMotifAccess/issues
 Encoding: UTF-8
 biocViews: Software, ATACSeq, Normalization, Epigenetics, Sequencing, MotifDiscovery
 Imports:
+    Rcpp,
+    Biostrings,
     SummarizedExperiment,
     GenomicRanges,
     GenomeInfoDb,
     IRanges,
     Rsamtools,
     TFBSTools,
-    betterChromVAR,
-    motifmatchr,
     universalmotif,
     data.table,
     BiocParallel,
-    limma,
     S4Vectors,
     methods,
     stats,
@@ -45,14 +42,17 @@ Imports:
     affy,
     matrixStats,
     GenomicAlignments,
-    dplyr,
     MatrixGenerics
+LinkingTo:
+    Rcpp
 Suggests:
+    betterChromVAR,
     knitr,
     rmarkdown,
     testthat (>= 3.0.0),
     BiocStyle,
     BSgenome.Hsapiens.UCSC.hg38,
+    tn5bias,
     ggplot2,
     sechm
 Remotes:
