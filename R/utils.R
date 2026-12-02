@@ -1,52 +1,3 @@
-#' fitDeviations
-#' 
-#' A wrapper to fit a model to motif deviations, using limma to estimate 
-#' posterior variability from a trend with the number of matches.
-#'
-#' @param dev A SummarizedExperiment of motif deviations, as produced for
-#'   instance by \code{\link[betterChromVAR]{betterChromVAR}}.
-#' @param design The design matrix of the experiment, as produced for instance 
-#'   \code{\link[limma]{model.matrix}}.
-#' @param type The type of assay to use, either 'norm' (size-normalized 
-#'   z-scores), 'deviations' (background-adjusted motif deviations), or 'z' 
-#'   (z-scores).
-#' @param contrasts Optional contrasts, passed to 
-#'   \code{\link[limma]{contrasts.fit}}.
-#' @param robust Logical, passed to \code{\link[limma]{eBayes}}; whether the 
-#'   fit of the priors should be robust (not recommended).
-#' @param ... Other parameters passed to \code{\link[limma]{lmFit}}.
-#'
-#' @returns A fitted `MArrayLM` object, which can for instance be used with
-#'   limma's \code{\link[limma]{topTable}} function to extract differential
-#'   analysis results.
-#' @export
-#' @importFrom limma lmFit contrasts.fit eBayes
-#' @importFrom betterChromVAR normalizeDevsForSize
-#'
-#' @examples
-#' dd <- betterChromVAR::getDummyData()
-#' dev <- betterChromVAR::betterChromVAR(dd$counts, dd$motifMatches)
-#' dev$group <- rep(LETTERS[1:2], each=5)
-#' design <- stats::model.matrix(~group, data=SummarizedExperiment::colData(dev))
-#' fit <- fitDeviations(dev, design)
-fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
-                          contrasts=NULL, robust=FALSE, ...){
-  stopifnot(inherits(dev, "SummarizedExperiment"))
-  stopifnot(!is.null(rowData(dev)$N))
-  type <- match.arg(type)
-  if(!("norm" %in% assayNames(dev)) && type=="norm"){
-    dev <- betterChromVAR::normalizeDevsForSize(dev)
-  }
-  stopifnot(type %in% assayNames(dev))
-  fit <- limma::lmFit(assay(dev, type), design, ...)
-  if(!is.null(contrasts)){
-    fit <- limma::contrasts.fit(fit, contrasts)
-  }
-  fit <- limma::eBayes(fit, trend=sqrt(rowData(dev)$N), robust=robust)
-  fit
-}
-
-
 #' @title .resizeRanges
 #'
 #' @description
@@ -57,6 +8,7 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' @param fix: the fixed point for resizing
 #' @return a GRange object with resized ranges
 #' @author Jiayi Wang
+#' @noRd
 .resizeRanges <- function(peakRanges,
     width = 300,
     fix = c("center", "start", "end", "summit"),
@@ -118,6 +70,7 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' is present)
 #' @return NULL, invisibly; called for its side effect of raising an error
 #' if the inputs are malformed.
+#' @noRd
 .sanityCheck <- function(atacFrag,
                          ranges,
                          type = c("peaks", "motifs")) {
@@ -141,55 +94,6 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 }
 
 
-# .getGCContent <- function(gr, genome, contentOnly=FALSE) {
-#     # Sanity check
-#     if(is.data.table(gr) | is.data.frame(gr)){
-#       gr <- makeGRangesFromDataFrame(as.data.frame(gr))
-#     }
-#
-#     if (!class(gr) == "GRanges") {
-#         stop("peakRanges must be a GRanges object")
-#     }
-#     seqs <- Biostrings::getSeq(x = genome, gr)
-#     mcols(gr)$gc <- letterFrequency(seqs, "GC",as.prob=TRUE)[,1]
-#     if(contentOnly){
-#       return(gr$gc)}
-#     else{
-#       return(gr)
-#     }
-# }
-
-#' @title getGCcontent
-#'
-#' @description To calculate the GC content of each fragment or peak
-#' @param gr: a GRanges object
-#' @param genome: a BSgenome object, the corresponding genome
-#' @return a GRanges objects with an additional metadata column gc that contains
-#' GC content
-#' @author  Jiayi Wang
-#' @importFrom GenomeInfoDb keepSeqlevels
-#' @importFrom GenomicRanges makeGRangesFromDataFrame
-.getGCContent <- function(gr, genome) {
-    if (is.data.table(gr) || is.data.frame(gr)) {
-        gr <- makeGRangesFromDataFrame(as.data.frame(gr))
-    }
-
-    if (!inherits(gr, "GRanges")) {
-        stop("peakRanges must be a GRanges object")
-    }
-
-    common_seqlevels <- intersect(seqlevels(gr), seqlevels(genome))
-    gr <- keepSeqlevels(gr, common_seqlevels, pruning.mode = "coarse")
-    seqinfo(gr) <- seqinfo(genome)[seqlevels(gr)]
-    mcols(gr)$fragWidth <- mcols(gr)$width
-    mcols(gr)$width <- NULL
-    gr <- trim(gr)
-
-    seqs <- Biostrings::getSeq(genome, gr)
-    mcols(gr)$gc <- letterFrequency(seqs, "GC", as.prob = TRUE)[, 1]
-    gr
-}
-
 #' @title filterFrags
 #'
 #' @description remove fragments that are too short or too long
@@ -197,13 +101,12 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' @param min and @param max the minimum and maximum limit of fragment length
 #' @return a list of data tables of filtered fragments
 #' @author Jiayi Wang
+#' @noRd
 .filterFrags <- function(atacFrag, min = 30, max = 2000) {
-    res <- lapply(atacFrag, function(frag) {
-        frag[,width:=end-start+1]
-        frag[width>=min & width<=max,]
-        frag
+    lapply(atacFrag, function(frag) {
+        w <- frag$end - frag$start + 1L
+        frag[w >= min & w <= max, ]
     })
-    res
 }
 
 #' @title .matchSeqlevels
@@ -216,15 +119,18 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' ranges, filtered the same way).
 #' @author Jiayi Wang
 #'
+#' @noRd
 .matchSeqlevels <- function(atacFrag, ranges) {
-    frags <- data.table::rbindlist(atacFrag)
-    fragSeq <- unique(as.character(frags$seqnames))
+    fragSeq <- unique(unlist(lapply(atacFrag, function(frag) {
+        as.character(unique(frag$seqnames))
+    })))
     rangeSeq <- unique(as.character(GenomicRanges::seqnames(ranges)))
     common <- intersect(fragSeq, rangeSeq)
 
     atacFrag <- lapply(atacFrag, function(frag) {
-        frag <- frag[as.character(seqnames) %in% common, ]
-        frag$seqnames <- factor(frag$seqnames)
+        if (!all(as.character(unique(frag$seqnames)) %in% common))
+            frag <- frag[as.character(seqnames) %in% common, ]
+        frag$seqnames <- droplevels(factor(frag$seqnames))
         frag
     })
 
@@ -239,6 +145,7 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' Convert a data table to GenomicRange object
 #' @return A GRanges (or GPos, if `startCol==endCol`) object.
 #' @author Emanuel Sonder
+#' @noRd
 
 .dtToGr <- function(dt, seqCol="seqnames", startCol="start", endCol="end",
                     strandCol="strand", stranded=FALSE, addMetaCols=TRUE){
@@ -427,7 +334,7 @@ fitDeviations <- function(dev, design, type=c("norm","deviations","z"),
 #' @author Emanuel Sonder
 #' @examples
 #' library(SummarizedExperiment)
-#' data(NR3C1example, package = "weightedMotifAccess")
+#' data(NR3C1example, package = "betterChromVAR")
 #' peaks <- rowRanges(peakSE)[seq_len(100)]
 #' mm <- assay(motifMatches, "motifMatches")[seq_len(100), seq_len(3)]
 #' hits <- which(mm, arr.ind = TRUE)
@@ -673,28 +580,62 @@ genomicRangesMapping <- function(refRanges,
   return(overlapTable)
 }
 
-#' views2Matrix
-#'
-#' converts a RleViews or RleViewsList with views of the same width to a matrix,
-#' setting out-of-bounds regions to NA (or `padVal`).
-#'
-#' @param v A `RleViews` or `RleViewsList` object with views of the same width.
-#' @param padVal The value to assign to out-of-bound regions.
-#'
-#' @return A numeric matrix.
-#' @export
-#'
-#' @examples
-#' # we create an example RleViews with out-of-bound regions:
-#' library(IRanges)
-#' co <- Rle(values=c(0,1,0), lengths=c(100,50,20))
-#' v <- Views(co, c(25,150),c(50,175))
-#' # convert to matrix
-#' views2Matrix(v)
-views2Matrix <- function(v, padVal=NA_integer_){
-  if(!is(v, "RleViewsList")) v <- RleViewsList(v)
-  ws <- width(v)[[head(which(lengths(v)>0),1)]][[1]]
-  stopifnot(all(unlist(width(v))==ws))
-  x <- Reduce(c, lapply(v[lengths(v)>0], padVal=padVal, FUN=.view2paddedAL))
-  matrix(unlist(x), byrow=TRUE, ncol=ws)
+.checkMissingSeqLevels <- function(x, seqlvls, fatal=TRUE,
+                                   argName="keepSeqLvls"){
+  if(!is.vector(x)) x <- seqlevels(x)
+  if(is.integer(x)) x <- names(x)
+  if(is.null(seqlvls)) return(invisible(x))
+  x <- intersect(x, seqlvls)
+  if(length(x)==0) stop("No seqLevel retained!")
+  if(length(missingLvls <- setdiff(seqlvls, x))==0) return(invisible(x))
+  msg <- paste0(
+    "Some of the seqLevels specified by `", argName, "` are not in the data.
+The first few are:",
+head(paste(missingLvls, collapse=", "), 3))
+  if(fatal) stop(msg)
+  warning(msg)
+  invisible(x)
+}
+
+# Resizes ranges without out-of-range warnings, and trims them to the sequence 
+# lengths afterwards. (Copied from epiwraps.)
+#' @importFrom GenomeInfoDb seqinfo seqinfo<- Seqinfo seqlevelsInUse seqlevelsStyle<-
+#' @importFrom GenomicRanges trim
+.safeGRresize <- function(gr, ...){
+  sinfo <- seqinfo(gr)
+  seqlengths(gr) <- NA
+  gr <- resize(gr, ...)
+  seqinfo(gr) <- sinfo
+  trim(gr)
+}
+
+# Shifts the ranges by `shift` (a single value, or a value for each of the 
+# plus and minus strand). (Copied from epiwraps.)
+.doShift <- function(x, shift){
+  stopifnot(is(x, "GRanges"))
+  shift <- as.integer(shift)
+  stopifnot(length(shift) %in% 1:2)
+  if(all(shift==0)) return(x)
+  if(length(shift)>1){
+    w <- strand(x)=="+"
+    x[w] <- IRanges::shift(x[w], shift[1], use.names=FALSE)
+    x[!w] <- IRanges::shift(x[!w], shift[2], use.names=FALSE)
+  }else{
+    x <- IRanges::shift(x, shift=shift, use.names=FALSE)
+  }
+  x
+}
+
+# Trims the ends of the ranges. (Copied from epiwraps.)
+.doTrim <- function(x, trim=0L){
+  stopifnot(is.numeric(trim) && length(trim) %in% 1:2)
+  if(length(trim)==1) trim <- rep(trim,2)
+  trim <- as.integer(trim)
+  if(unique(trim)==1 & all(trim>0L)){
+    x <- resize(x, fix="center", width=width(x)-(2L*trim[1]))
+  }else{
+    if(trim[1]>0L) x <- resize(x, fix="end", width=width(x)-trim[1])
+    if(trim[2]>0L) x <- resize(x, fix="start", width=width(x)-trim[2])
+  }
+  x
 }
