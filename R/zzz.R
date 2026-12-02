@@ -13,3 +13,8 @@ utils::globalVariables(c(
     # importFragments.R, WeightModel.R
     "start", "n", "w", "v", "val"
 ))
+
+
+#' @importFrom betterChromVAR computeDeviationsWeighted
+#' @export
+betterChromVAR::computeDeviationsWeighted

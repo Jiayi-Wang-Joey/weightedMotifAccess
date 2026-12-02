@@ -522,7 +522,7 @@
 #' if (requireNamespace("BSgenome.Hsapiens.UCSC.hg38", quietly = TRUE)) {
 #'   library(BSgenome.Hsapiens.UCSC.hg38)
 #'   library(SummarizedExperiment)
-#'   data(NR3C1example, package = "weightedMotifAccess")
+#'   data(NR3C1example, package = "betterChromVAR")
 #'   peaks <- rowRanges(peakSE)
 #'   set.seed(1)
 #'   idx <- sample(length(peaks), 200, replace = TRUE)

@@ -60,7 +60,7 @@ ByCols can be for instance cell type labels and/or transcription factor names.
 }
 \examples{
 library(SummarizedExperiment)
-data(NR3C1example, package = "weightedMotifAccess")
+data(NR3C1example, package = "betterChromVAR")
 peaks <- rowRanges(peakSE)[seq_len(100)]
 mm <- assay(motifMatches, "motifMatches")[seq_len(100), seq_len(3)]
 hits <- which(mm, arr.ind = TRUE)

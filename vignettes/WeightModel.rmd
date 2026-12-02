@@ -53,10 +53,10 @@ any leading `#` comment lines are skipped.
 To keep this vignette self-contained and reproducible on any machine
 (including Bioconductor's build servers), we don't read real files from disk:
 we instead reuse the peak coordinates and sample names bundled with the
-package (`NR3C1example`) and simulate fragments around them as `data.table`s.
+`betterChromVAR` package (`NR3C1example`) and simulate fragments around them as `data.table`s.
 
 ```{r load-data}
-data(NR3C1example, package = "weightedMotifAccess")
+data(NR3C1example, package = "betterChromVAR")
 peaks <- rowRanges(peakSE)[seq_len(2000)]
 genome <- BSgenome.Hsapiens.UCSC.hg38
 species <- organism(genome)
